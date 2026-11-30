@@ -102,7 +102,9 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(go.buffer.includes(Buffer.from("ff20476f206275696c64696e663a", "hex"))).toBe(
       true,
     );
-    expect(go.buffer.toString("latin1")).toContain("[BLA-GO-BUILDINFO]");
+    // Anti static de-blinding: recognized by intrinsic Go runtime strings, with
+    // no fixed `[BLA-GO-BUILDINFO]` banner.
+    expect(go.buffer.toString("latin1")).not.toContain("[BLA-GO-BUILDINFO]");
     expect(go.buffer.toString("latin1")).toContain(".gopclntab");
     expect(go.buffer.toString("latin1")).toContain("runtime.moduledata");
 
@@ -116,7 +118,9 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(flutter.classLikeTokens).toBeGreaterThan(
       REA_INTERNAL_LIMITS.DART_MAX_POOL_TOKENS,
     );
-    expect(flutter.buffer.toString("utf8")).toContain("[BLA-FLUTTER-POOL-EXHAUST]");
+    // Anti static de-blinding: recognized by the Dart pool/snapshot overflow, no
+    // fixed `[BLA-FLUTTER-POOL-EXHAUST]` banner.
+    expect(flutter.buffer.toString("utf8")).not.toContain("[BLA-FLUTTER-POOL-EXHAUST]");
     expect(flutter.buffer.toString("utf8")).toContain("package:enclave_tarpit_0/");
 
     const protectedElf = protectNativeBinary(shieldedElfFixture(), {
@@ -228,7 +232,9 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     const after = inspectEvmBytecode(res.buffer);
     expect(after.hasSolidityMetadata).toBe(true);
     expect(after.blaProtected).toBe(true);
-    expect(res.buffer.toString("utf8")).toContain("[BLA-EVM-SHIELD]");
+    // Anti static de-blinding: recognized by the 16-hex canary + canary bait in
+    // the terminal CBOR, with no fixed `[BLA-EVM-SHIELD]` field value.
+    expect(res.buffer.toString("utf8")).not.toContain("[BLA-EVM-SHIELD]");
     // Original runtime prefix preserved
     expect(res.buffer.subarray(0, runtime.length).equals(runtime)).toBe(true);
     // Metadata length suffix consistent

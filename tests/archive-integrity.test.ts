@@ -84,7 +84,8 @@ describe("archive admission preserves bytes or fails closed", () => {
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
     const entries = readZipEntries(res.buffer);
     const outDex = entries.find((e) => e.name === "classes.dex")!.data;
-    expect(outDex.toString("latin1")).toContain("BLA-DEX-SHIELD");
+    // Anti static de-blinding: no fixed `BLA-DEX-SHIELD` banner; recognized by bait.
+    expect(outDex.toString("latin1")).not.toContain("BLA-DEX-SHIELD");
     expect(containsCanaryCredentialBait(outDex.toString("latin1"))).toBe(true);
     expect(entries.some((e) => e.name.startsWith("assets/bla-shield/"))).toBe(true);
     // REA #7456 / #7472 counters: R8 mapping bait + JNI decoy .so with real Java_* dynsym.

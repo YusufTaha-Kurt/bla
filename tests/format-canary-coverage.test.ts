@@ -42,8 +42,10 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
     expect(res.buffer.subarray(0, 6).toString("latin1")).toBe("bplist");
-    expect(res.buffer.toString("latin1")).toContain("BLACanaryCredential_0");
-    expect(res.buffer.toString("latin1")).toContain("BLASystemDiagnostic_0");
+    // Anti static de-blinding: seed-derived entitlement keys (no fixed `BLA*`
+    // key names); recognized by the canary bait + diagnostic value shape.
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
+    expect(res.buffer.toString("latin1")).toMatch(/\[[^\]\n]{2,}\]\s*\([^)\n]{2,}\)/);
   });
 
   it(`embeds canary/diagnostic into .NET managed assemblies under ${REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES} cap`, () => {
@@ -91,7 +93,8 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     const entries = readZipEntries(res.buffer);
     expect(entries.find((e) => e.name === "readme.txt")?.data.toString()).toBe("hello archive");
     const outDex = entries.find((e) => e.name === "lib/classes.dex")!.data;
-    expect(outDex.toString("latin1")).toContain("BLA-DEX-SHIELD");
+    // Anti static de-blinding: no fixed `BLA-DEX-SHIELD` banner; recognized by bait.
+    expect(outDex.toString("latin1")).not.toContain("BLA-DEX-SHIELD");
     expect(containsCanaryCredentialBait(outDex.toString("latin1"))).toBe(true);
     expect(entries.some((e) => e.name.includes("bla-canary-tokens"))).toBe(true);
   });

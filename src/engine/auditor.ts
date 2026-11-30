@@ -32,6 +32,7 @@ import { readZipEntries } from "../shields/formats/archive.js";
 import { inspectSqliteBuffer } from "../shields/formats/sqlite.js";
 import { inspectModelBuffer } from "../shields/formats/model.js";
 import { inspectAndroidDex } from "../shields/formats/mobile-game.js";
+import { inspectApplePlistRegion } from "../shields/formats/apple-plist.js";
 import { inspectJvmClass } from "../shields/formats/jvm-bytecode.js";
 import { inspectErlangBeam } from "../shields/formats/erlang-beam.js";
 import { inspectEvmBytecode } from "../shields/formats/evm-bytecode.js";
@@ -1215,10 +1216,11 @@ export function auditTarget(targetPath: string): AuditReport {
         const textLatin1 = rawBytes.toString("latin1");
         const tarpitLiterals = textLatin1.match(/Enclave\.Ring0\.Tarpit_\d+_[0-9a-f]{8}:/g);
         const literalCount = tarpitLiterals ? tarpitLiterals.length : 0;
-        isProtected =
-          validIl2cppMagic &&
-          textLatin1.includes("BLA-IL2CPP-SHIELD") &&
-          literalCount >= 16;
+        // Anti static de-blinding: recognize by the intrinsic >=16 metadata-string
+        // tarpit literals (which a real global-metadata.dat never carries) rather
+        // than a fixed `[BLA-IL2CPP-SHIELD]` banner. Legacy artifacts bearing the
+        // old banner still carry these literals, so they remain recognized.
+        isProtected = validIl2cppMagic && literalCount >= 16;
         measuredDecoys = isProtected ? literalCount : 0;
       }
       exposedItems.push({
@@ -1360,14 +1362,9 @@ export function auditTarget(targetPath: string): AuditReport {
             offsetsStart + numObjects * offsetWidth === trailerStart;
           if (validLayout) {
             const objectRegion = rawBytes.subarray(8, offsetsStart).toString("latin1");
-            const blaKeys = objectRegion.match(
-              /BLAEnclaveAttestationAuthority|BLAEnclaveVsockDelegationCID|BLACanaryCredential_\d+|BLATransportEndpoint_\d+|BLASystemDiagnostic_\d+/g,
-            );
-            const matchCount = blaKeys ? blaKeys.length : 0;
-            isProtected =
-              objectRegion.includes("BLAEnclaveAttestationAuthority") &&
-              matchCount >= 4;
-            measuredDecoys = isProtected ? matchCount : 0;
+            const inspected = inspectApplePlistRegion(objectRegion);
+            isProtected = inspected.blaProtected;
+            measuredDecoys = inspected.decoyCount;
           }
         }
       } else {
@@ -1377,10 +1374,9 @@ export function auditTarget(targetPath: string): AuditReport {
           );
         hasInternalSubsetDoctype =
           /<!DOCTYPE\s+plist\b[^>]*\[[^\]]*\]\s*>/i.test(text);
-        const blaKeys = text.match(/<key>BLA[A-Za-z0-9_]+<\/key>/g);
-        const blaKeyCount = blaKeys ? blaKeys.length : 0;
-        isProtected = hasValidPlistStructure && blaKeyCount >= 4;
-        measuredDecoys = isProtected ? blaKeyCount : 0;
+        const inspected = inspectApplePlistRegion(text);
+        isProtected = hasValidPlistStructure && inspected.blaProtected;
+        measuredDecoys = isProtected ? inspected.decoyCount : 0;
       }
       exposedItems.push({
         id: `plist_${basename(absPath)}`,
@@ -1419,10 +1415,10 @@ export function auditTarget(targetPath: string): AuditReport {
         /enclave_pinvoke_unseal_ring0_slot_[0-9a-f]+_\d+/g,
       );
       const pinvokeCount = pinvokeMatches ? pinvokeMatches.length : 0;
-      const isProtected =
-        hasMzHeader &&
-        text.includes("BLA_DOTNET_CLR_SHIELD_V1") &&
-        pinvokeCount >= 8;
+      // Anti static de-blinding: recognize by the intrinsic >=8 decoy
+      // `enclave_pinvoke_unseal_ring0_slot_*` P/Invoke imports rather than a fixed
+      // `BLA_DOTNET_CLR_SHIELD_V1` banner. Legacy artifacts still carry the imports.
+      const isProtected = hasMzHeader && pinvokeCount >= 8;
       const dotnetLimits: string[] = [];
       if (isProtected) {
         dotnetLimits.push("managed-pinvoke-import");
