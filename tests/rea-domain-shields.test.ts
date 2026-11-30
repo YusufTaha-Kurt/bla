@@ -196,10 +196,13 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(res.chunksInjected).toBeGreaterThan(0);
     expect(res.atomsInjected).toBeGreaterThan(0);
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
-    expect(res.buffer.toString("utf8")).toContain("[BLA-BEAM-SHIELD]");
+    // Anti static de-blinding: no fixed `[BLA-BEAM-SHIELD]` / `bla_tarpit_atom_` literal.
+    expect(res.buffer.toString("utf8")).not.toContain("[BLA-BEAM-SHIELD]");
+    expect(res.buffer.toString("latin1")).not.toContain("bla_tarpit_atom_");
 
     const after = inspectErlangBeam(res.buffer);
     expect(after.validMagic).toBe(true);
+    expect(after.blaProtected).toBe(true);
     expect(after.chunkCount).toBeGreaterThan(
       REA_INTERNAL_LIMITS.BEAM_DEFAULT_MAX_CHUNKS,
     );
@@ -256,8 +259,9 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(after.validMagic).toBe(true);
     expect(after.packetCount).toBe(res.packetsInjected);
     expect(after.blaProtected).toBe(true);
+    // Anti static de-blinding: no fixed `[BLA-PCAP-SHIELD]` literal on fresh builds.
     expect(res.buffer.includes(Buffer.from("[BLA-PCAP-SHIELD]", "utf8"))).toBe(
-      true,
+      false,
     );
 
     const tmp = path.join(os.tmpdir(), `bla-pcap-${Date.now()}.pcap`);
@@ -270,14 +274,15 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     const src = `.version 7.5\n.target sm_70\n.address_size 64\n\n.visible .entry real_kernel(.param .u64 a)\n{\n  ret;\n}\n`;
     const res = protectGpuPtxText(src, { intensity: "balanced", seed: "ptx-test" });
     expect(res.entriesInjected).toBeGreaterThanOrEqual(16);
-    expect(res.text).toContain("[BLA-PTX-SHIELD]");
-    expect(res.text).toContain("real_kernel"); // original preserved
-    expect(res.text.indexOf("real_kernel")).toBeLessThan(
-      res.text.indexOf("[BLA-PTX-SHIELD]"),
-    );
+    expect(res.text.startsWith(src)).toBe(true); // original preserved byte-exact at the front
+    expect(res.text).toContain("real_kernel");
+    // Anti static de-blinding: no fixed `[BLA-PTX-SHIELD]` / `bla_tarpit_kernel_` literal.
+    expect(res.text).not.toContain("[BLA-PTX-SHIELD]");
+    expect(res.text).not.toContain("bla_tarpit_kernel_");
     const after = inspectGpuPtx(res.text);
     expect(after.looksLikePtx).toBe(true);
     expect(after.entryCount).toBeGreaterThan(1);
+    expect(after.decoyEntryCount).toBeGreaterThanOrEqual(8);
     expect(after.blaProtected).toBe(true);
     expect(FIRMWARE_HARDENING_SKIP_REASON.toLowerCase()).toContain("firmware");
 
@@ -313,7 +318,8 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     // Prefix byte-exact
     expect(res.buffer.subarray(0, UF2_BLOCK_BYTES).equals(real)).toBe(true);
-    expect(res.buffer.includes(Buffer.from(UF2_SHIELD_MARKER, "utf8"))).toBe(true);
+    // Anti static de-blinding: no fixed `[BLA-UF2-SHIELD]` literal on fresh builds.
+    expect(res.buffer.includes(Buffer.from(UF2_SHIELD_MARKER, "utf8"))).toBe(false);
     expect(res.buffer.includes(Buffer.from("REAL_FLASH_PAYLOAD", "utf8"))).toBe(true);
 
     // Every injected block is a not-main-flash comment.
@@ -421,7 +427,8 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     // Still compact: declared count is negative
     const afterChunks = res.buffer.toString("latin1");
     expect(afterChunks).toContain("compact_mod");
-    expect(afterChunks).toContain("[BLA-BEAM-SHIELD]");
+    expect(afterChunks).not.toContain("[BLA-BEAM-SHIELD]");
+    expect(after.blaProtected).toBe(true);
     // Locate AtU8 payload and assert compact sign bit preserved
     const atu8At = res.buffer.indexOf(Buffer.from("AtU8", "latin1"));
     expect(atu8At).toBeGreaterThanOrEqual(0);
@@ -478,8 +485,10 @@ describe("REA domain shields — Go / Flutter / BEAM / EVM / PCAP / PTX", () => 
     expect(after.exactFraming).toBe(true);
     expect(after.packetCount).toBe(res.packetsInjected);
     expect(after.blaProtected).toBe(true);
-    // Nested HTTP headers present
-    expect(res.buffer.includes(Buffer.from("X-BLA-Nested-0:", "utf8"))).toBe(true);
+    // Anti static de-blinding: no fixed `X-BLA-Nested-` header; dense long-hex
+    // custom headers recognized structurally instead.
+    expect(res.buffer.includes(Buffer.from("X-BLA-Nested-", "utf8"))).toBe(false);
+    expect(after.decoyPacketCount).toBeGreaterThanOrEqual(8);
   });
 
   it("each flood packet is one DNS response whose answers all point at its question", () => {

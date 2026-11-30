@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Anti-static-de-blinding for the append-trailer format shields (batch 1: PTX, UF2, BEAM, PCAP):** Seed-derives the remaining fixed format-level signatures that LASIK-class static de-blinding strippers keyed on, and moves BLA's own recognition to seed-independent structure so the auditor still classifies its (now polymorphic) output without the build seed. New shared generator/recognizer source `src/shields/formats/format-shield-marker.ts`.
+  - **GPU PTX (`src/shields/formats/gpu-ptx.ts`):** Drops the fixed `[BLA-PTX-SHIELD]` banner and `bla_tarpit_kernel_` decoy stem; recognition is now the structural count of `.visible .entry <id>(.param .u64 <id>_param_0)` boilerplate kernels (back-reference tied, seed-independent).
+  - **UF2 firmware (`src/shields/formats/firmware-uf2.ts`):** Drops the fixed `[BLA-UF2-SHIELD]` marker; decoy not-main-flash comment blocks are recognized by a high-entropy `key=<hex>` nonce line (placed first so it survives payload truncation). Legacy marker still honored for pre-existing artifacts.
+  - **Erlang BEAM (`src/shields/formats/erlang-beam.ts`):** Drops the fixed `[BLA-BEAM-SHIELD]` marker, `bla_beam_canary` / `bla_tarpit_atom_` atom stems and `Bla0`/`Bla1` decoy chunk names; recognition is now the structural count of non-standard IFF chunk names past REA's default chunk budget. Legacy marker still honored.
+  - **libpcap capture (`src/shields/formats/pcap-capture.ts`):** Drops the fixed `[BLA-PCAP-SHIELD]` marker, `BLA-PCAP-Shield` user-agent, `/bla/tarpit/exhaust` path and `X-BLA-Nested-` header; decoy packets are recognized structurally (an HTTP request carrying a dense run of long-hex custom headers, or a DNS query with an abnormally deep QNAME). Legacy marker still honored.
+  - Output stays deterministic per seed and byte-equivalent for the preserved original artifact. New `tests/anti-deblind-format-markers.test.ts` proves per-seed variation, reproducibility, absence of every fixed literal, structural recognition, and legacy back-compat.
+
 ## [3.7.0] — 2026-11-29
 
 Anti-static-de-blinding hardening across JS/runtime/sourcemap/comment/string-stub shields, standalone offline `bla-readonly` audit/verification CLI, bounded I/O & ReDoS hardening, and benchmark honesty updates.
