@@ -1,6 +1,7 @@
 import { SeededPrng } from "../../core/prng.js";
 import type { ProtectionIntensity } from "../../core/types.js";
 import { buildCanaryAndDiagnosticPayloads } from "../deception/format-payloads.js";
+import { deriveShieldBannerComment } from "./format-shield-marker.js";
 
 /**
  * Exact constant from `morluto/rea/src/dotnet/ManagedDecodeBudget.ts:9`.
@@ -79,10 +80,14 @@ export function protectDotnetManagedBuffer(
   const deception = buildCanaryAndDiagnosticPayloads(prng, intensity);
   // Stay under REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES (64 MiB) while
   // still flooding ManagedDecodeBudget string/row charges with canary bait.
+  // Anti static de-blinding: seed-derived banner, no fixed `BLA_DOTNET_CLR_SHIELD_V1`
+  // literal. The auditor recognizes the assembly by its >=8 `enclave_pinvoke_unseal_*`
+  // decoy P/Invoke imports (intrinsic to the ManagedDecodeBudget exhaustion), not
+  // this banner; legacy artifacts bearing the old banner still carry those imports.
   const metadataSection = Buffer.from(
     [
       "",
-      "BLA_DOTNET_CLR_SHIELD_V1",
+      deriveShieldBannerComment(prng),
       ...plan.decoyPInvokeImports,
       `charge:${plan.totalReaRepresentationChargeBytes}`,
       `maxRepresentationBytes:${REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES}`,

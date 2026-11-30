@@ -7,6 +7,7 @@ import {
 } from "../src/shields/formats/dotnet-managed.js";
 import { protectJvmClassBuffer } from "../src/shields/formats/jvm-bytecode.js";
 import { protectZipOrApkBuffer, readZipEntries, writeZipArchive } from "../src/shields/formats/archive.js";
+import { containsCanaryCredentialBait } from "../src/shields/deception/bait-labels.js";
 
 describe("Canary + system-diagnostic coverage on remaining formats", () => {
   it("embeds canary/diagnostic text in Android DEX string-pool trailer and keeps checksums valid", () => {
@@ -19,7 +20,7 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
     expect(res.buffer.readUInt32LE(32)).toBe(res.buffer.length);
-    expect(res.buffer.toString("latin1")).toContain("PROTECTED_CANARY_CREDENTIAL=");
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
     expect(res.buffer.toString("latin1")).toMatch(/\[.*ERROR|FAULT|DIAG|SYSTEM/i);
   });
 
@@ -31,7 +32,7 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
     expect(res.buffer.readUInt32LE(0)).toBe(0xfab11baf);
-    expect(res.buffer.toString("latin1")).toContain("PROTECTED_CANARY_CREDENTIAL=");
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
   });
 
   it("embeds canaries and diagnostics as binary plist entries", () => {
@@ -41,8 +42,10 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
     expect(res.buffer.subarray(0, 6).toString("latin1")).toBe("bplist");
-    expect(res.buffer.toString("latin1")).toContain("BLACanaryCredential_0");
-    expect(res.buffer.toString("latin1")).toContain("BLASystemDiagnostic_0");
+    // Anti static de-blinding: seed-derived entitlement keys (no fixed `BLA*`
+    // key names); recognized by the canary bait + diagnostic value shape.
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
+    expect(res.buffer.toString("latin1")).toMatch(/\[[^\]\n]{2,}\]\s*\([^)\n]{2,}\)/);
   });
 
   it(`embeds canary/diagnostic into .NET managed assemblies under ${REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES} cap`, () => {
@@ -58,7 +61,7 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.plan.totalReaRepresentationChargeBytes).toBeLessThan(
       REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES,
     );
-    expect(res.buffer.toString("latin1")).toContain("PROTECTED_CANARY_CREDENTIAL=");
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
     expect(res.buffer.toString("latin1")).toContain(`maxRepresentationBytes:${REA_MAX_MANAGED_METADATA_REPRESENTATION_BYTES}`);
   });
 
@@ -70,7 +73,7 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     expect(res.customAttributesAdded).toBe(1);
     expect(res.canaryTokensEmbedded).toBeGreaterThan(0);
     expect(res.diagnosticsEmbedded).toBeGreaterThan(0);
-    expect(res.buffer.toString("latin1")).toContain("PROTECTED_CANARY_CREDENTIAL=");
+    expect(containsCanaryCredentialBait(res.buffer.toString("latin1"))).toBe(true);
   });
 
   it("embeds canary decoys into ZIP members and recursively hardens nested DEX", () => {
@@ -90,8 +93,9 @@ describe("Canary + system-diagnostic coverage on remaining formats", () => {
     const entries = readZipEntries(res.buffer);
     expect(entries.find((e) => e.name === "readme.txt")?.data.toString()).toBe("hello archive");
     const outDex = entries.find((e) => e.name === "lib/classes.dex")!.data;
-    expect(outDex.toString("latin1")).toContain("BLA-DEX-SHIELD");
-    expect(outDex.toString("latin1")).toContain("PROTECTED_CANARY_CREDENTIAL=");
+    // Anti static de-blinding: no fixed `BLA-DEX-SHIELD` banner; recognized by bait.
+    expect(outDex.toString("latin1")).not.toContain("BLA-DEX-SHIELD");
+    expect(containsCanaryCredentialBait(outDex.toString("latin1"))).toBe(true);
     expect(entries.some((e) => e.name.includes("bla-canary-tokens"))).toBe(true);
   });
 });
