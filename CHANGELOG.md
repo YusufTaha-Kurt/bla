@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Runtime-value-driven alias residual woven into real function bodies (anti static de-blinding, ReClarity-class):** the JS AST shield now folds an optional-chaining selector pyramid whose branch key is the enclosing function's own first parameter into each block-bodied function's frame seed (`^ ((tail ?? 0) | 0)`, always `0`). A shape-based de-blinder (`fold-js.ts`) collapses a decoy only when the guard key is statically resolvable; a runtime parameter is not, so the chain cannot be proven dead and REA stays at its `alias-selections` limit — but now inside customer code rather than only in the standalone tarpit island a de-blinder drops whole. The tail is always `undefined ?? 0`, so the frame seed and every predicate reading it are bit-for-bit unchanged. Depth is intensity-scaled (bankrupt 28 / maximum 20 / balanced 12; off at stealth). Pinned by `anti-deblind-runtime-alias-residual.test.ts` (runtime parity across intensities, every selector key a `param` binding, intensity gating, reproducibility).
+
 ## [3.7.0] — 2026-11-29
 
 Anti-static-de-blinding hardening across JS/runtime/sourcemap/comment/string-stub shields, standalone offline `bla-readonly` audit/verification CLI, bounded I/O & ReDoS hardening, and benchmark honesty updates.
