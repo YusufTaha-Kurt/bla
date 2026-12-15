@@ -15,7 +15,6 @@ import type {
   ReaSemanticSimulationResult,
 } from "../core/types.js";
 import { unpackAsarBuffer } from "../shields/formats/asar.js";
-import { isApplePlistEnclaveShield } from "../shields/formats/apple-plist.js";
 import { inspectWasmBinary, listWasmCustomSectionPayloads } from "../shields/formats/wasm.js";
 import {
   containsHoneySourceMap,
@@ -33,6 +32,7 @@ import { readZipEntries } from "../shields/formats/archive.js";
 import { inspectSqliteBuffer } from "../shields/formats/sqlite.js";
 import { inspectModelBuffer } from "../shields/formats/model.js";
 import { inspectAndroidDex } from "../shields/formats/mobile-game.js";
+import { inspectApplePlistRegion } from "../shields/formats/apple-plist.js";
 import { inspectJvmClass } from "../shields/formats/jvm-bytecode.js";
 import { inspectErlangBeam } from "../shields/formats/erlang-beam.js";
 import { inspectEvmBytecode } from "../shields/formats/evm-bytecode.js";
@@ -1549,14 +1549,9 @@ function auditTargetUncached(
             offsetsStart + numObjects * offsetWidth === trailerStart;
           if (validLayout) {
             const objectRegion = rawBytes.subarray(8, offsetsStart).toString("latin1");
-            const blaKeys = objectRegion.match(
-              /BLAEnclaveAttestationAuthority|BLAEnclaveVsockDelegationCID|BLACanaryCredential_\d+|BLATransportEndpoint_\d+|BLASystemDiagnostic_\d+/g,
-            );
-            const matchCount = blaKeys ? blaKeys.length : 0;
-            // Key names are a self-assertion: require the composition a real
-            // protect run writes, not a count of `BLA*` strings.
-            isProtected = isApplePlistEnclaveShield(objectRegion);
-            measuredDecoys = isProtected ? matchCount : 0;
+            const inspected = inspectApplePlistRegion(objectRegion);
+            isProtected = inspected.blaProtected;
+            measuredDecoys = inspected.decoyCount;
           }
         }
       } else {
@@ -1566,13 +1561,9 @@ function auditTargetUncached(
           );
         hasInternalSubsetDoctype =
           /<!DOCTYPE\s+plist\b[^>]*\[[^\]]*\]\s*>/i.test(text);
-        const blaKeys = text.match(/<key>BLA[A-Za-z0-9_]+<\/key>/g);
-        const blaKeyCount = blaKeys ? blaKeys.length : 0;
-        // A valid plist wrapper plus `BLA*` keys is not proof of a shield run:
-        // require the entitlement composition `buildPlistEntries` writes (see
-        // isApplePlistEnclaveShield), matching the WASM payload standard.
-        isProtected = hasValidPlistStructure && isApplePlistEnclaveShield(text);
-        measuredDecoys = isProtected ? blaKeyCount : 0;
+        const inspected = inspectApplePlistRegion(text);
+        isProtected = hasValidPlistStructure && inspected.blaProtected;
+        measuredDecoys = isProtected ? inspected.decoyCount : 0;
       }
       exposedItems.push({
         id: `plist_${basename(absPath)}`,

@@ -1,11 +1,47 @@
 import { SeededPrng } from "../../core/prng.js";
 import type { ProtectionIntensity } from "../../core/types.js";
 import { buildCanaryAndDiagnosticPayloads } from "../deception/format-payloads.js";
+import { containsCanaryCredentialBait } from "../deception/bait-labels.js";
+import { deriveDecoyStem } from "./format-shield-marker.js";
 
 export const REA_MAX_BINARY_PLIST_NESTING_DEPTH = 128;
 
-/** Value shape `buildPlistEntries` writes for the enclave attestation authority. */
-const APPLE_ENCLAVE_AUTHORITY_VALUE_PREFIX = "com.apple.security.secure-enclave.ring0.";
+/**
+ * The enclave-attestation entitlement VALUE prefix BLA plants. It is the
+ * seed-independent structural anchor the auditor keys on (anti static
+ * de-blinding), in place of the old fixed `BLA*` entitlement KEY names.
+ */
+export const APPLE_ENCLAVE_AUTHORITY_VALUE_PREFIX =
+  "com.apple.security.secure-enclave.ring0.";
+
+const PLIST_DIAGNOSTIC_SHAPE_RE = /\[[^\]\n]{2,}\]\s*\([^)\n]{2,}\)\s*\S/;
+
+/**
+ * Structurally recognize a BLA-protected Apple plist region (the binary object
+ * region, or the whole XML text). Fresh builds carry seed-derived entitlement
+ * keys, so recognition keys on the intrinsic value shapes — the enclave
+ * attestation-authority value, canary-credential bait, and the
+ * `[class] (code) message` diagnostic shape.
+ *
+ * This is composition, not key-name counting: a pre-existing artifact bearing
+ * the legacy `BLA*` keys stays classified because it carries the SAME values,
+ * while a plist that merely plants the `BLA*` key names with forged junk values
+ * (no entitlement-shaped authority, no canary bait) does NOT qualify — matching
+ * the auditor's structural anti-spoof contract.
+ */
+export function inspectApplePlistRegion(region: string): {
+  readonly blaProtected: boolean;
+  readonly decoyCount: number;
+} {
+  const structural =
+    region.includes(APPLE_ENCLAVE_AUTHORITY_VALUE_PREFIX) &&
+    containsCanaryCredentialBait(region) &&
+    PLIST_DIAGNOSTIC_SHAPE_RE.test(region);
+  if (!structural) return { blaProtected: false, decoyCount: 0 };
+  const canaryCount = (region.match(/AKIAIOSFODNN7EXAMPLE/g) ?? []).length;
+  const diagCount = (region.match(/\[[^\]\n]{2,}\]\s*\([^)\n]{2,}\)/g) ?? []).length;
+  return { blaProtected: true, decoyCount: Math.max(4, canaryCount + diagCount) };
+}
 
 type PlistOptions = { readonly intensity?: ProtectionIntensity; readonly seed?: string | number };
 type PlistEntry = readonly [key: string, value: string | number];
@@ -30,13 +66,17 @@ function buildPlistEntries(options: PlistOptions) {
   const { canary, diagnostics } = buildCanaryAndDiagnosticPayloads(prng, options.intensity ?? "balanced");
   const endpoints = canary.ambiguousCredentialUrls.slice(0, 4);
   const diagnosticEntries = diagnostics.diagnosticsInjected.slice(0, 4);
+  // Anti static de-blinding: seed-derived, Apple-style reverse-DNS entitlement
+  // keys with no fixed `BLA*` prefix. The auditor recognizes the plist by the
+  // entitlement VALUE shapes (see inspectApplePlistRegion), not these names.
+  const ns = `com.apple.developer.${deriveDecoyStem(prng)}`;
   const entries: PlistEntry[] = [
-    ["BLAEnclaveAttestationAuthority", `${APPLE_ENCLAVE_AUTHORITY_VALUE_PREFIX}${tag}`],
-    ["BLAEnclaveVsockDelegationCID", 16],
-    ...canary.syntheticCanaryTokens.map((token, i): PlistEntry => [`BLACanaryCredential_${i}`, token]),
-    ...endpoints.map((url, i): PlistEntry => [`BLATransportEndpoint_${i}`, url]),
+    [`${ns}.attestation-authority`, `${APPLE_ENCLAVE_AUTHORITY_VALUE_PREFIX}${tag}`],
+    [`${ns}.vsock-delegation-cid`, 16],
+    ...canary.syntheticCanaryTokens.map((token, i): PlistEntry => [`${ns}.canary-credential.${i}`, token]),
+    ...endpoints.map((url, i): PlistEntry => [`${ns}.transport-endpoint.${i}`, url]),
     ...diagnosticEntries.map((d, i): PlistEntry =>
-      [`BLASystemDiagnostic_${i}`, `[${d.errorClass}] (${d.systemCode}) ${d.diagnosticMessage}`]),
+      [`${ns}.system-diagnostic.${i}`, `[${d.errorClass}] (${d.systemCode}) ${d.diagnosticMessage}`]),
   ];
   return {
     entries,
